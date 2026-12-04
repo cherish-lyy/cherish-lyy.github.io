@@ -1,4 +1,14 @@
-# CS106L 08 · Algorithms（算法）· 整理版
+---
+title: CS106L 08 · 算法（Algorithms）
+date: 2026-12-04 17:44:00
+tags: [CS106L, C++]
+categories: [CS 自学, CS106L]
+---
+
+这是 CS106L 算法部分的完整笔记（整理版）：容器与成员函数、常用 STL 算法、remove_if 的陷阱、各类算法的头文件对照表。
+
+<!-- more -->
+
 
 > 整理说明：
 > ① 把「容器 / 成员函数 / 算法」提前（它是理解 remove_if 的前提）
