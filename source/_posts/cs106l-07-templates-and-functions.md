@@ -32,6 +32,7 @@ categories: [CS 自学, CS106L]
 - [14. lambda 是对象：std::function](#s14)
 - [15. 常见坑汇总](#s15)
 - [16. 自测](#s16)
+- [17. 常见疑问 Q&A](#s17)
 
 ---
 
@@ -371,6 +372,17 @@ template <typename T>
 auto f(T x) { return x; }
 ```
 
+**普通函数能不能写 `auto` 参数？**
+
+| 标准 | `void f(auto x)` |
+|---|---|
+| C++11 / 14 / 17 | ❌ 不允许 |
+| **C++20** | ✅ 允许，但等价于 `template <typename T> void f(T x)` |
+
+> ⚠️ 所以严格说：C++20 里 `void f(auto x)` 虽然能写，
+> 但它**已经变成模板**，不是普通函数。
+> lambda 的 `auto` 参数从 C++14 起就合法，原理相同。
+
 ### 返回类型
 
 ```cpp
@@ -599,3 +611,232 @@ for (auto& f : fs) std::cout << f(10) << " ";   // 11 20
 8. `const auto f = [...]() mutable {...}` 为什么错？
 9. `std::function<int(int)>` 是什么意思？
 10. 什么时候该用 `std::function`，什么时候用 `auto`？
+
+---
+
+<a id="s17"></a>
+
+## 17. 常见疑问 Q&A
+
+### Q1：捕获列表和参数列表不是一样吗？
+
+**不一样，是两个入口。**
+
+| | `[]` 捕获 | `()` 参数 |
+|---|---|---|
+| 值从哪来 | 外层变量（创建时） | 调用者（每次调用） |
+| 要写类型吗 | ❌ | ✅ |
+| 何时确定 | lambda 创建时 | 每次调用 |
+| 类比 | 出门前装背包 | 见面时递给它 |
+
+```cpp
+int limit = 10;
+auto f = [limit](int x) { return x < limit; };
+//        ↑ 固定      ↑ 每次不同
+```
+
+**为什么谓词只能有一个参数？** 因为 `count_if` 内部只调用 `p(*it)`，
+塞不进第二个参数，所以额外配置必须走捕获。
+
+---
+
+### Q2：“非 const”就是全局变量吗？
+
+**不是，这是三个互不相关的概念。**
+
+| 概念 | 取值 |
+|---|---|
+| 作用域 | 局部 / 全局 |
+| 可变性 | `const` / 非 `const` |
+| 字面量 | `5`、`"abc"`（不是变量） |
+
+| 声明 | 在哪 | 能改吗 |
+|---|---|---|
+| `int x = 0;`（函数内） | 局部 | ✅ |
+| `const int x = 0;` | 局部 | ❌ |
+| `int g = 0;`（函数外） | 全局 | ✅ |
+| `const int G = 0;` | 全局 | ❌ |
+
+> **全局变量也可以是 `const`；局部变量也可以非 `const`。**
+
+---
+
+### Q3：`count++;` 为什么报错？它不是没有语法错误吗？
+
+**语法没错，是语义错误（const 检查）。**
+
+```cpp
+int count = 0;
+auto f = [count]() { count++; };   // ❌
+```
+
+```
+error: increment of read-only variable 'count'
+```
+
+**原因：** lambda 的 `operator()` 默认是 `const`，捕获的副本是成员，
+在 `const` 成员函数里只能读不能写。
+
+```cpp
+class Closure {
+    int count;
+public:
+    void operator()() const { count++; }   // ❌ 同样的错误
+};
+```
+
+**区分：**
+
+| 类型 | 例子 |
+|---|---|
+| 语法错误 | `int x = ;` |
+| 语义错误 | 给 const 变量赋值、`count++` |
+
+---
+
+### Q4：`mutable` 到底是什么？
+
+**把 lambda 的 `operator()` 从 `const` 变成非 `const`。**
+
+```cpp
+auto g = [count]() mutable { count++; };
+```
+
+```cpp
+class Closure {
+    int count;
+public:
+    void operator()() { count++; }    // 没有 const 了
+};
+```
+
+**要点：**
+
+- `mutable` 改的是**副本**，外面的变量不变
+- 想改外面 → 用 `[&count]`，**不需要** `mutable`
+- 有状态的小工具：`[n = 0]() mutable { return ++n; }`
+
+---
+
+### Q5：`const auto f = [...]() mutable {...}` 为什么错？
+
+**因为两个 const 冲突了：**
+
+```cpp
+const auto f = [x = 0]() mutable { return ++x; };
+//  ↑ 对象是 const        ↑ 函数是非 const
+```
+
+**规则：const 对象只能调用 const 成员函数。**
+
+| lambda | 对象 | 能调用吗 |
+|---|---|---|
+| `[x](){}` | `auto f` | ✅ |
+| `[x](){}` | `const auto f` | ✅ |
+| `[x]() mutable {}` | `auto f` | ✅ |
+| `[x]() mutable {}` | `const auto f` | ❌ |
+
+> **用了 `mutable`，就别写 `const auto`。**
+
+---
+
+### Q6：`std::function` 相当于 `auto` 吗？签名相同是什么意思？
+
+**不等价。**
+
+| | `auto` | `std::function<R(Args...)>` |
+|---|---|---|
+| 类型 | 每个 lambda 独有 | 固定一个类型 |
+| 放进容器 | ❌ | ✅ |
+| 换实现 | ❌ | ✅ |
+| 速度 | 最快（可内联） | 慢一些（间接调用） |
+
+**“签名” = 返回类型 + 参数类型列表**（不看参数名）。
+
+| 函数 | 签名 |
+|---|---|
+| `int add(int a, int b)` | `int(int, int)` |
+| `[](int x) { return x * 2; }` | `int(int)` |
+| `void hello()` | `void()` |
+
+**“签名相同” = 能用这些参数调用、返回值能转过去：**
+
+```cpp
+std::function<int(int)> f;
+f = [](int x) { return x * 2; };      // ✅
+f = [](int x) { return x > 0; };      // ✅ bool 能转 int
+f = [](std::string s) { return 0; };  // ❌ 不能用 int 调用
+```
+
+**语法注意：** `std::function<()>` 是错的，必须写 `std::function<void()>`。
+
+---
+
+### Q7：`auto` 参数和“普通函数不能有 auto 参数”矛盾吗？
+
+**那句话只对 C++17 及以前成立。**
+
+| 标准 | `void f(auto x)` |
+|---|---|
+| C++11/14/17 | ❌ |
+| **C++20** | ✅，但等价于 `template <typename T> void f(T x)` |
+
+**所以 C++20 里它已经是“模板”，不是普通函数。**
+
+lambda 的 `auto` 参数（C++14 起）原理相同：编译器把参数变成模板参数。
+
+---
+
+### Q8：为什么按值捕获改不了外面？
+
+```cpp
+int x = 0;
+auto f = [x]() mutable { x++; };
+f();
+std::cout << x;      // 0
+```
+
+**因为捕获的是副本：**
+
+```
+外部 x:  [ 0 ]
+lambda:  [ 0 ]  ← mutable 改的是这里
+```
+
+**想改外面 → `[&x]`。**
+
+---
+
+### Q9：循环里 `[&i]` 为什么输出 333？
+
+```cpp
+for (int i = 0; i < 3; ++i)
+    fs.push_back([&i]() { std::cout << i; });
+```
+
+**三个 lambda 都存着同一个 `i` 的地址，循环结束时 `i == 3`。**
+
+```
+按引用：f1 → &i ← f2 ← f3
+按值  ：f1 存 0，f2 存 1，f3 存 2
+```
+
+**改法：`[i]`。**
+
+---
+
+### Q10：为什么 `count_if` 的谓词只能有一个参数？
+
+**因为它是这么调用的：**
+
+```cpp
+p(*it)      // 只传一个元素
+```
+
+**你的谓词如果要两个参数，编译报错：**
+
+```
+too few arguments to function call, expected 2, have 1
+```
+
+**额外信息（阈值、计数器）必须用捕获带进去。**
